@@ -12,9 +12,9 @@ pnpm build
 pnpm start
 ```
 
-Open http://localhost:3000 on the host. For a phone on the same trusted Wi-Fi, use the laptop's private IPv4 address on port 3000. Share the room code with other players. Verify it with `ip -4 -brief address` if using VPNs or multiple adapters. Client isolation on guest networks can prevent connections. The server listens on all interfaces. Avoid public Wi-Fi and port forwarding. Use nicknames, as recent podiums are visible to anyone with access.
+Open http://localhost:3000 on the host. For a phone on the same Wi-Fi, use the host's private IPv4 address on port 3000. Share the room code with other players. The server listens on all interfaces. Use nicknames, as recent podiums are visible to anyone with access.
 
-For development run `pnpm dev` instead. Express serves the React application through Vite middleware on the same port. Set PORT to change it. Health check at /health. Production serves the compiled dist/ assets. On the original Fedora laptop, a transient user service was started for local play. Check with `systemctl --user is-active maze-rush`. Stop with `systemctl --user stop maze-rush` before starting another process on port 3000. After logout or reboot run `pnpm start` again.
+For development run `pnpm dev` instead. Express serves the React application through Vite middleware on the same port. Set PORT to change it. Health check at `/health`. Production serves the compiled `dist/` assets.
 
 ## Play
 
@@ -54,7 +54,7 @@ PORT=4382 pnpm start
 PORT=4382 CLIENTS=100 pnpm load
 ```
 
-Playwright builds and starts an isolated server on 4317. The tests shorten stage clocks without changing step speed. Screenshots are saved under output/playwright/. For the accelerated benchmark, start the isolated server with `NODE_ENV=test TEST_SCALE=0.15 PORT=4382 pnpm start`. The harness uses local WebSocket clients that follow BFS solutions, so this measures server work and acknowledgements, not rendering or real Wi-Fi capacity. It stops at podium entry. See QA.md for measured results and limitations.
+Playwright builds and starts an isolated server on 4317. The tests shorten stage clocks without changing step speed. Screenshots are saved under output/playwright/. For an accelerated load run, start the isolated server with `NODE_ENV=test TEST_SCALE=0.15 PORT=4382 pnpm start`. The harness uses local WebSocket clients that follow BFS solutions, so it measures server acknowledgements and received payload sizes, not rendering or real Wi-Fi capacity. It stops at podium entry.
 
 ## Interview walkthrough and QA
 
@@ -73,8 +73,6 @@ Questions to rehearse:
 - **How would you scale?** Assign each room a simulation owner, add shared session storage and message routing, and reduce full ranking broadcasts. Measure server delay, input latency, network traffic and phone rendering separately.
 - **What should be improved before a public event?** Test physical phones on the event Wi-Fi, tune difficulty using completion data, and add reliable retries and operating metrics for saved results.
 
-The pnpm frozen lockfile install succeeded offline. Unit, integration and Playwright tests cover maze validity, stars, scoring, timing, 25-to-5 championship advancement, reconnection, mobile leaderboard scrolling through 128 seats, audio and controls. Run `pnpm test` and `pnpm e2e`.
+The tests cover maze validity, stars, scoring, timing, 25-to-5 championship advancement, reconnection, mobile leaderboard scrolling through 128 seats, audio and controls. Run `pnpm test` and `pnpm e2e`.
 
-A previous accelerated local run with 100 clients completed 22,700 movement acknowledgements with zero disconnects. Median acknowledgement was 3.57 ms and p95 was 10.74 ms. JSON payloads totalled 50.5 MB after compact updates, down from 235.7 MB. These figures predate the latest star changes and do not establish full-duration or public network capacity. A temporary PostgreSQL instance accepted the migration and stored all three stages.
-
-WebKit, Safari, Edge, physical phones, sustained 60 FPS, Docker and public hosting are unverified. PostgreSQL is optional. Without DATABASE_URL, recent results stay in process memory. Restarting the server ends active games. The temporary laptop service must be started again with `pnpm start` after reboot.
+WebKit, Safari, Edge, physical phones, sustained 60 FPS, Docker and public hosting are unverified. PostgreSQL is optional. Without DATABASE_URL, recent results stay in process memory. Restarting the server ends active games.
