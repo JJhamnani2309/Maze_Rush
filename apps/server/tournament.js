@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { sequence } from "../../packages/maze-engine/index.js";
 import { reset, standings } from "../../packages/game-core/index.js";
-import { office } from "../../packages/shared/index.js";
+import { office, officeCuts } from "../../packages/shared/index.js";
 export function start(r, now) {
   r.match = randomUUID();
   r.history = [];
@@ -29,7 +29,7 @@ export function advance(r, now, save) {
     const rows = standings(r.players, r.get);
     r.history.push(rows);
     if (cup && r.stage < 2) {
-      const cut = r.stage === 0 ? 16 : 4;
+      const cut = officeCuts[r.stage];
       for (const row of rows.slice(cut)) {
         const p = r.players.find((x) => x.id === row.id);
         if (!p.tier) p.tier = 2 - r.stage;

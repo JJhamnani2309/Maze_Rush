@@ -13,3 +13,4 @@ export const arenas = [
   "Frozen Run",
   "Solar Circuit",
 ];
+export const officeCuts = [25, 5];

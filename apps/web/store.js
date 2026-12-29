@@ -1,3 +1,4 @@
+import { starPoints } from "../../packages/game-core/index.js";
 import { create } from "zustand";
 import { io } from "socket.io-client";
 const socket = io({
@@ -22,7 +23,7 @@ export const useGame = create(() => ({
   name: localStorage.nick || "",
   avatar: Number(localStorage.avatar) || 0,
   mode: "Quick Race",
-  quiet: localStorage.quiet !== "false",
+  quiet: localStorage.quiet === "true",
   reduced: localStorage.reduced
     ? localStorage.reduced === "true"
     : matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -32,18 +33,40 @@ export const set = useGame.setState,
 let seq = 0,
   request = 0,
   audio;
-export function beep(hz = 550) {
+// Unlock Web Audio in a real gesture before network-driven events arrive.
+function unlock() {
   if (get().quiet || !window.AudioContext) return;
   audio ??= new AudioContext();
-  const o = audio.createOscillator(),
+  if (audio.state !== "running") audio.resume().catch(() => {});
+}
+for (const event of ["pointerdown", "touchend", "keydown", "click"])
+  window.addEventListener(event, unlock, { capture: true, passive: true });
+export function beep(hz = 550, end = hz * 1.4, length = 0.14, volume = 0.14) {
+  if (get().quiet) return;
+  unlock();
+  if (!audio) return;
+  const t = audio.currentTime,
+    o = audio.createOscillator(),
     g = audio.createGain();
-  o.frequency.value = hz;
-  o.connect(g);
-  g.connect(audio.destination);
-  g.gain.value = 0.045;
-  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.12);
-  o.start();
-  o.stop(audio.currentTime + 0.13);
+  o.type = "triangle";
+  o.frequency.setValueAtTime(hz, t);
+  o.frequency.exponentialRampToValueAtTime(end, t + length);
+  g.gain.setValueAtTime(0.001, t);
+  g.gain.linearRampToValueAtTime(volume, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.001, t + length);
+  o.connect(g).connect(audio.destination);
+  o.start(t);
+  o.stop(t + length + 0.01);
+}
+export function breakdown(earned) {
+  return (
+    "+" +
+    earned.base +
+    " base · +" +
+    earned.extra +
+    " efficiency" +
+    (earned.star ? " · ★ +" + earned.star : "")
+  );
 }
 export function cmd(op, fields = {}) {
   const data = { op, request: String(++request), ...fields };
@@ -101,11 +124,15 @@ socket.on("history", (history) => set({ history }));
 socket.on("maze", (maze) => set({ maze }));
 socket.on("self", (self) => {
   seq = Math.max(seq, self.seq);
-  if (self.score > get().self?.score) {
-    beep(880);
-    notify(
-      "+" + self.earned.base + " base   +" + self.earned.extra + " efficiency",
-    );
+  const prev = get().self;
+  if (prev && self.level > prev.level && self.earned) {
+    beep(430, 1480, 0.38, 0.22);
+    notify(breakdown(self.earned));
+  } else if (prev && self.collected.length > prev.collected.length) {
+    beep(960, 2050, 0.25, 0.2);
+    notify("★ Gold star +" + starPoints + " pts");
+  } else if (prev && self.travel > prev.travel) {
+    beep(340, 165, 0.063, 0.085);
   }
   set({ self });
 });
@@ -133,9 +160,19 @@ socket.on("room", (room) => receive(room, room.now - Date.now()));
 function receive(room, offset) {
   const { room: old, me } = get();
   const rank = (r) => r?.rows.find((x) => x.id === me?.id)?.rank;
-  if (old?.phase === "race" && room.phase === "race" && rank(room) < rank(old))
+  if (
+    old?.phase === "race" &&
+    room.phase === "race" &&
+    rank(room) < rank(old) &&
+    !get().toast
+  )
     notify("Overtake!  #" + rank(room));
   if (old?.phase === "intro" && room.phase === "race") beep(720);
+  if (old?.phase === "race" && room.phase !== "race") {
+    beep(760, 230, 0.45, 0.2);
+    clearTimeout(timer);
+    set({ toast: "" });
+  }
   set({ room, offset });
 }
 export function steer(d) {

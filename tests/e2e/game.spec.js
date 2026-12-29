@@ -74,8 +74,14 @@ test("office race, mobile, recovery, stages and rematch", async ({
       .toBe(true);
   }
   await expect(a.locator(".rankings")).toContainText("125");
+  await expect(b.locator(".board-toggle")).toContainText("125 pts");
+  await b.locator(".board-toggle").tap();
+  await expect(b.locator(".room-board .entry")).toHaveCount(2);
+  await expect(b.locator(".room-board .entry").first()).toContainText("Echo");
+  await b.screenshot({ path: info.outputPath("leaderboard.png") });
+  await b.locator(".board-toggle").tap();
   await b.reload();
-  await expect(b.getByText("125 pts")).toBeVisible();
+  await expect(b.locator(".stats").getByText("125 pts")).toBeVisible();
   await expect(a.getByText("Semifinal", { exact: true }).first()).toBeVisible({
     timeout: 12000,
   });
@@ -84,7 +90,7 @@ test("office race, mobile, recovery, stages and rematch", async ({
   );
   await expect(b.getByText("Office podium")).toBeVisible({ timeout: 11000 });
   await button(a, "Rematch").click();
-  await expect(b.getByText("0 pts")).toBeVisible();
+  await expect(b.locator(".stats").getByText("0 pts")).toBeVisible();
   await b.close();
   expect(errors).toEqual([]);
 });
@@ -129,4 +135,148 @@ test("duel invitation and offline recovery", async ({
   await expect(a.getByText("Finish line")).toBeVisible({ timeout: 18000 });
   await a.screenshot({ path: info.outputPath("podium.png") });
   await b.close();
+});
+
+test("mobile leaderboard includes all 128 room seats", async ({
+  page,
+  baseURL,
+}, info) => {
+  const { io } = await import("socket.io-client");
+  const guests = [];
+  try {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    await button(page, "Create room").click();
+    await page.getByText("Office Championship").click();
+    await page.getByPlaceholder("Nickname").fill("Host");
+    await button(page, "Open lobby").click();
+    const code = await page.getByTestId("code").innerText();
+    await Promise.all(
+      Array.from({ length: 127 }, async (_, i) => {
+        const socket = io(baseURL, {
+          forceNew: true,
+          transports: ["websocket"],
+        });
+        guests.push(socket);
+        const seat = await socket.timeout(8000).emitWithAck("cmd", {
+          op: "join",
+          request: "1",
+          code,
+          name: "Guest " + i,
+          avatar: i % 8,
+        });
+        expect(seat.watch).toBe(false);
+        await socket
+          .timeout(8000)
+          .emitWithAck("cmd", { op: "ready", request: "2", value: true });
+      }),
+    );
+    await button(page, "Start match").click();
+    const toggle = page.locator(".board-toggle");
+    await expect(toggle).toBeInViewport();
+    await toggle.click();
+    const list = page.locator(".room-board .entry");
+    await expect(list).toHaveCount(128);
+    await list.last().scrollIntoViewIfNeeded();
+    await expect(list.last()).toBeInViewport();
+    await page.screenshot({ path: info.outputPath("full-room.png") });
+    await toggle.click();
+    await expect(page.locator(".pad")).toBeInViewport();
+  } finally {
+    guests.forEach((s) => s.close());
+  }
+});
+
+test("mobile D-pad, sound output, mute and star collection", async ({
+  browser,
+  browserName,
+}, info) => {
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: browserName === "chromium",
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.signals = 0;
+    const connect = GainNode.prototype.connect;
+    GainNode.prototype.connect = function (out, ...rest) {
+      if (out === this.context.destination) {
+        const meter = this.context.createAnalyser();
+        connect.call(this, meter);
+        meter.connect(out);
+        const samples = new Float32Array(meter.fftSize);
+        let checks = 0;
+        function measure() {
+          meter.getFloatTimeDomainData(samples);
+          if (samples.some((v) => Math.abs(v) > 0.001)) window.signals++;
+          else if (++checks < 30) setTimeout(measure, 15);
+        }
+        measure();
+        return out;
+      }
+      return connect.call(this, out, ...rest);
+    };
+  });
+  let m, self;
+  page.on("websocket", (ws) =>
+    ws.on("framereceived", ({ payload }) => {
+      if (typeof payload !== "string" || !payload.startsWith("42[")) return;
+      const [event, data] = JSON.parse(payload.slice(2));
+      if (event === "maze") m = data;
+      if (event === "self") self = data;
+    }),
+  );
+  await page.goto("/");
+  await button(page, "Mute").tap();
+  await button(page, "Practice").tap();
+  await page.locator(".pad").waitFor();
+  expect(await page.evaluate(() => window.signals)).toBe(0);
+  await button(page, "Enable sound").tap();
+  await expect
+    .poll(() => page.evaluate(() => window.signals))
+    .toBeGreaterThan(0);
+  for (let k = 0; k < 5 && !m.stars.length; k++) {
+    await button(page, "Leave").tap();
+    await button(page, "Practice").tap();
+    await page.locator(".pad").waitFor();
+  }
+  expect(m.stars.length).toBeGreaterThan(0);
+  await expect(page.locator(".board-toggle")).toBeInViewport();
+  const up = await button(page, "Up").boundingBox(),
+    down = await button(page, "Down").boundingBox();
+  expect(up.x).toBe(down.x);
+  expect(up.y).toBeLessThan(down.y);
+  await page.screenshot({ path: info.outputPath("pad.png") });
+  const find = (i, last) => {
+    if (i === m.stars[0]) return [];
+    for (let d = 0; d < 4; d++) {
+      const j = i + steps(m.n)[d];
+      if (j === last || !(m.cells[i] & (1 << d))) continue;
+      const tail = find(j, i);
+      if (tail) return [d, ...tail];
+    }
+  };
+  const path = find(0, -1);
+  let pos = 0;
+  for (let i = 0; i < path.length; i++) {
+    const d = path[i];
+    if (
+      i === 0 ||
+      d !== path[i - 1] ||
+      m.cells[pos].toString(2).split("1").length > 3
+    )
+      await button(page, ["Up", "Right", "Down", "Left"][d]).tap();
+    pos += steps(m.n)[d];
+    await expect
+      .poll(() => self.pos, { intervals: [10, 20], timeout: 1500 })
+      .toBe(pos);
+  }
+  await expect(page.locator(".stats h2")).toHaveText("8 pts");
+  await expect(page.locator(".board-toggle")).toContainText("8 pts");
+  await expect(page.getByRole("status")).toContainText("Gold star");
+  await page.screenshot({ path: info.outputPath("pickup.png") });
+  expect(errors).toEqual([]);
+  await page.close();
 });

@@ -68,6 +68,10 @@ export function Board({
     reduced = useGame((s) => s.reduced);
   const maze = useGame((s) => (demo ? preview : s.maze));
   const pos = useGame((s) => (demo ? 0 : s.self?.pos || 0));
+  const collected = useGame((s) => s.self?.collected);
+  const [demoStars, setDemoStars] = useState([]);
+  const taken = useRef([]);
+  taken.current = demo ? demoStars : (collected ?? []);
   const [local, setLocal] = useState(0),
     posRef = useRef(0);
   posRef.current = demo ? local : pos;
@@ -75,7 +79,13 @@ export function Board({
     if (!demo) return steer(d);
     if (preview.cells[local] & (1 << d)) {
       const next = local + steps(preview.n)[d];
+      if (preview.stars.includes(next) && !demoStars.includes(next)) {
+        setDemoStars([...demoStars, next]);
+        beep(960, 2050, 0.25, 0.2);
+      } else if (next !== preview.cells.length - 1)
+        beep(340, 165, 0.063, 0.085);
       if (next === preview.cells.length - 1) {
+        setDemoStars([]);
         beep(900);
         onFinish?.();
         setLocal(0);
@@ -169,6 +179,27 @@ export function Board({
       });
       c.globalAlpha = 1;
       c.save();
+      for (const star of maze.stars) {
+        if (taken.current.includes(star)) continue;
+        c.save();
+        c.translate(x(star), y(star));
+        const r = 0.29 + (reduced ? 0 : 0.025 * Math.sin(t / 180));
+        c.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = (k * Math.PI) / 5 - Math.PI / 2,
+            radius = k % 2 ? r * 0.48 : r;
+          c.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+        }
+        c.closePath();
+        c.fillStyle = "#ffbf23";
+        c.strokeStyle = "#fff6af";
+        c.lineWidth = 0.035;
+        c.shadowColor = "#ff961c";
+        c.shadowBlur = 9;
+        c.fill();
+        c.stroke();
+        c.restore();
+      }
       c.translate(n - 0.5, n - 0.5);
       c.strokeStyle = "#cdff41";
       c.lineWidth = 0.07;

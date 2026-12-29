@@ -75,6 +75,11 @@ export function analyze({ n, cells }) {
   // Flood from the solution to measure branches and deepest detour.
   const work = [...spine],
     depth = dist.map((_, j) => (spine.has(j) ? 0 : -1));
+  // Count each wrong turn once, only if it extends at least three cells.
+  const roots = [];
+  const detours = new Set(),
+    tempting = new Set();
+  const towardExit = [];
   let branches = 0,
     deep = 0;
   for (const j of work)
@@ -83,17 +88,42 @@ export function analyze({ n, cells }) {
       if (cells[j] & (1 << d) && depth[v] === -1) {
         if (!depth[j]) branches++;
         depth[v] = depth[j] + 1;
+        roots[v] = depth[j] ? roots[j] : j === end ? null : v;
+        // East or south initially closes the visual gap to the bottom-right portal.
+        if (!depth[j]) towardExit[v] = d === 1 || d === 2;
+        if (depth[v] === 3 && roots[v] !== null) {
+          detours.add(roots[v]);
+          if (towardExit[roots[v]]) tempting.add(roots[v]);
+        }
         deep = Math.max(deep, depth[v]);
         work.push(v);
       }
     }
+  // Only offer a short detour before the exit. A two-step detour costs
+  // at most seven efficiency points when the shortest route is >= 10.
+  const maxDepth = path.length < 10 ? 1 : 2;
+  // Keep one pickup per branch and spread them along the route.
+  const limit = n >= 15 ? 4 : n >= 13 ? 3 : n >= 9 ? 2 : 1;
+  const candidates = new Map();
+  for (const j of work) {
+    if (roots[j] != null && depth[j] <= maxDepth) candidates.set(roots[j], j);
+  }
+  const choices = [...candidates.values()];
+  const count = Math.min(limit, choices.length);
+  const stars = Array.from(
+    { length: count },
+    (_, i) => choices[Math.floor(((i + 0.5) * choices.length) / count)],
+  );
   return {
+    stars,
     dist,
     path,
     turns,
     branches,
     deep,
     junctions,
+    detours: detours.size,
+    tempting: tempting.size,
     rating: path.length + turns * 0.7 + branches * 3 + junctions + deep * 0.2,
   };
 }
@@ -134,8 +164,17 @@ export function sequence(seed) {
           }
       }
       options.sort((a, b) => a.rating - b.rating);
-      const chosen =
-        options[Math.floor((options.length - 1) * Math.min(1, 0.1 + l * 0.07))];
+      // Stay close to the level's original band, favoring real choices
+      // over extra walking. At the top end compare the three hardest layouts.
+      const last = options.length - 1;
+      const target = Math.floor(last * Math.min(1, 0.1 + l * 0.07));
+      const band = options.slice(
+        Math.max(0, Math.min(target, last - 2)),
+        target + 3,
+      );
+      const challenge = (m) =>
+        m.rating + 8 * m.detours + 14 * m.tempting + m.turns;
+      const chosen = band.sort((a, b) => challenge(b) - challenge(a))[0];
       if (!chosen) throw Error("Sequence exhausted");
       seen.add(chosen.sig);
       levels.push(chosen);

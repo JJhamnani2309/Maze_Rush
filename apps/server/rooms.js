@@ -84,6 +84,7 @@ export function attach(io, save, scale = 1) {
     if (p.maze !== m) {
       p.socket.emit("maze", {
         cells: m.cells,
+        stars: m.stars,
         n: m.n,
         level: p.level,
         stage: r.stage,
@@ -98,6 +99,7 @@ export function attach(io, save, scale = 1) {
       seq: p.seq,
       level: p.level,
       earned: p.earned,
+      collected: p.collected,
       travel: p.travel,
       streak: p.streak,
     });

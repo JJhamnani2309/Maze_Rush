@@ -28,7 +28,6 @@
     "zod": "^4",
     "drizzle-orm": "^0.45",
     "pg": "^8",
-    "qrcode.react": "^4",
     "lucide-react": "^0.577"
   },
   "devDependencies": {

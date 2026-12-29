@@ -13,6 +13,17 @@ it("validates 3000 selected layouts and their paths", () => {
       seen = new Set();
     for (let l = 1; l <= 10; l++) {
       const m = next(l);
+      expect(m.n).toBe(Math.min(15, 3 + 2 * l));
+      expect(new Set(m.stars).size).toBe(m.stars.length);
+      expect(m.stars.length).toBeLessThanOrEqual(
+        [1, 1, 2, 2, 3, 4][Math.min(l, 6) - 1],
+      );
+      for (const star of m.stars) {
+        let cell = 0;
+        expect(m.path.some((d) => (cell += steps(m.n)[d]) === star)).toBe(
+          false,
+        );
+      }
       expect(seen.has(m.sig)).toBe(false);
       seen.add(m.sig);
       expect(carve(m.n, m.seed).cells).toEqual(m.cells);

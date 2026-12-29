@@ -6,3 +6,25 @@ output/
 !.env.example
 coverage/
 *.log
+
+# Test and tool caches
+.vite/
+.cache/
+playwright-report/
+test-results/
+blob-report/
+
+# Local databases and logs
+*.sqlite
+*.sqlite3
+*.db
+*.log.*
+
+# Editor and operating system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { motion, MotionConfig } from "motion/react";
-import { QRCodeSVG } from "qrcode.react";
 import {
   Volume2,
   VolumeX,
@@ -13,19 +12,24 @@ import {
   Activity,
   Play,
   Trophy,
-  Copy,
   ChevronLeft,
 } from "lucide-react";
 import "@fontsource/russo-one/latin.css";
 import "@fontsource/dm-sans/latin-600.css";
 import "./style.css";
-import { useGame, set, cmd, leave, beep } from "./store";
+import { useGame, set, cmd, leave, beep, breakdown } from "./store";
 import { Board } from "./Board";
 import { faces, racers as avatars } from "./racers";
 function Face({ id }) {
   return <img alt={avatars[id]} className="face" src={faces[id].src} />;
 }
-import { modes, office, arenas, stages } from "../../packages/shared/index.js";
+import {
+  modes,
+  office,
+  officeCuts,
+  arenas,
+  stages,
+} from "../../packages/shared/index.js";
 
 function Header() {
   const { quiet, reduced, screen, room } = useGame();
@@ -55,6 +59,7 @@ function Header() {
         </button>
         <button
           title={quiet ? "Enable sound" : "Mute"}
+          aria-label={quiet ? "Enable sound" : "Mute"}
           onClick={() => {
             localStorage.quiet = !quiet;
             set({ quiet: !quiet });
@@ -194,50 +199,22 @@ function Setup() {
   );
 }
 function Lobby() {
-  const { room: r, me } = useGame(),
-    [copied, copy] = useState(false);
+  const { room: r, me } = useGame();
   const mine = r.rows.find((x) => x.id === me.id);
-  const [origin, setOrigin] = useState(location.origin);
-  useEffect(() => {
-    fetch("/invite-host")
-      .then((r) => r.json())
-      .then(({ host }) => {
-        if (host) {
-          const u = new URL(location.origin);
-          u.hostname = host;
-          setOrigin(u.origin);
-        }
-      })
-      .catch(() => {});
-  }, []);
-  const url = origin + "/?room=" + r.code;
   return (
     <section className="panel">
-      <span className="tag">
+      <span className="tag room-meta">
         {r.mode} · {r.rows.length}/{modes[r.mode][1]}
       </span>
-      <h2 data-testid="code">{r.code}</h2>
-      <QRCodeSVG size={120} value={url} marginSize={3} />
-      <small>{origin}</small>
-      <button
-        className="link"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            copy(true);
-          } catch {
-            prompt("Copy invite link", url);
-          }
-        }}
-      >
-        <Copy />
-        {copied ? "Copied" : "Copy invite"}
-      </button>
+      <div className="room-code-block">
+        <span>ROOM CODE · ENTER THIS TO JOIN</span>
+        <h2 data-testid="code">{r.code}</h2>
+      </div>
       <p>
         {me.watch
           ? "Spectator seat"
           : r.mode === office
-            ? "Top 16 → Top 4 → Podium"
+            ? `Top ${officeCuts[0]} → Top ${officeCuts[1]} → Podium`
             : "All racers must be ready"}
       </p>
       <div className="roster">
@@ -306,7 +283,7 @@ function Rankings({ rows }) {
       <div className={r.mode === "1v1 Duel" ? "grid grid-cols-2 gap-2" : ""}>
         {rows.map((x) => (
           <motion.div
-            layout="position"
+            layout={rows.length <= 16 ? "position" : false}
             key={x.id}
             className={"entry " + (x.id === me.id ? "mine" : "")}
           >
@@ -340,6 +317,34 @@ function Rankings({ rows }) {
     </div>
   );
 }
+function RoomBoard({ room }) {
+  const [expanded, expand] = useState(false);
+  const leader = room.rows[0];
+  return (
+    <aside
+      className={"room-board" + (expanded ? " expanded" : "")}
+      aria-label="Live leaderboard"
+    >
+      <div className="board-title">
+        <span>Live leaderboard</span>
+        <small>{room.rows.length} racing</small>
+      </div>
+      <button
+        className="board-toggle"
+        aria-expanded={expanded}
+        onClick={() => expand(!expanded)}
+      >
+        <Trophy />
+        <span>
+          #{leader.rank} {leader.name}
+        </span>
+        <b>{leader.score} pts</b>
+        <span>{expanded ? "Close ↑" : "All " + room.rows.length + " ↓"}</span>
+      </button>
+      <Rankings rows={room.rows} />
+    </aside>
+  );
+}
 function Timer() {
   const { room: r, offset } = useGame(),
     [t, tick] = useState(Date.now());
@@ -358,7 +363,7 @@ function Timer() {
   );
 }
 function Race() {
-  const { room: r, self: p, me, toast, history } = useGame();
+  const { room: r, self: p, me, toast, history, maze } = useGame();
   const [tab, select] = useState(-1);
   useEffect(() => {
     if (r.phase === "intro") select(-1);
@@ -485,7 +490,7 @@ function Race() {
   if (me.watch)
     return (
       <section className="panel">
-        Spectating · {stage} <Timer />
+        Live leaderboard · {stage} <Timer />
         <Rankings rows={r.rows} />
       </section>
     );
@@ -509,19 +514,14 @@ function Race() {
           </span>
           {toast ||
             (p.earned
-              ? "+" +
-                p.earned.base +
-                " base · +" +
-                p.earned.extra +
-                " efficiency"
-              : "Reach the lime portal")}
+              ? breakdown(p.earned)
+              : maze?.stars.length > p.collected.length
+                ? "★ +8 optional · Reach the lime portal"
+                : "Reach the lime portal")}
         </div>
         <Board avatar={mine.avatar} />
       </article>
-      <details open={innerWidth > 800}>
-        <summary>Live rankings</summary>
-        <Rankings rows={r.rows} />
-      </details>
+      <RoomBoard room={r} />
     </main>
   );
 }
@@ -549,10 +549,14 @@ function Extras() {
           <p>
             In races you glide to the next junction. Queue a turn as you
             approach. Solve as many as possible in 150 seconds. Earn 100 points
-            plus 50 per level up to 600, and up to 25 for a direct route.
+            plus 50 per level up to 600, and up to 25 for a direct route. A gold
+            star on a side path gives you 8 points immediately, once per star.
+            Bigger mazes can have up to four stars. The extra steps still count
+            toward efficiency.
           </p>
           <p>
-            Office stages last 90, 60 and 60 seconds. Top 16 then top four
+            Office stages last 90, 60 and 60 seconds. Top {officeCuts[0]} then
+            top {officeCuts[1]}
             advance. Everyone else races for placement.
           </p>
         </>

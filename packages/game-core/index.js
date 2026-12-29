@@ -1,4 +1,5 @@
 import { steps, dirs } from "../maze-engine/index.js";
+export const starPoints = 8;
 export const pace = 125;
 export const base = (l) => Math.min(600, 50 + 50 * l);
 export const bonus = (shortest, actual) =>
@@ -9,6 +10,7 @@ export function reset(p) {
     pos: 0,
     travel: 0,
     score: 0,
+    collected: [],
     streak: 0,
     earned: null,
     dir: null,
@@ -43,12 +45,22 @@ export function step(p, m, now, end) {
   p.next = now + pace;
   p.pos += steps(m.n)[d];
   p.travel++;
+  if (m.stars.includes(p.pos) && !p.collected.includes(p.pos)) {
+    p.collected.push(p.pos);
+    p.score += starPoints;
+  }
   if (p.pos === m.cells.length - 1) {
     const extra = bonus(m.dist[0], p.travel);
-    p.earned = { level: p.level, base: base(p.level), extra };
+    p.earned = {
+      level: p.level,
+      base: base(p.level),
+      extra,
+      star: p.collected.length * starPoints,
+    };
     p.score += p.earned.base + extra;
     p.streak = extra === 25 ? p.streak + 1 : 0;
     p.level++;
+    p.collected = [];
     p.travel = p.pos = 0;
     p.dir = p.queued = null;
   }
