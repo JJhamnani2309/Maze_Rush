@@ -1,6 +1,7 @@
 import { steps, dirs } from "../maze-engine/index.js";
 export const starPoints = 8;
 export const pace = 125;
+export const tickMs = 20;
 export const base = (l) => Math.min(600, 50 + 50 * l);
 export const bonus = (shortest, actual) =>
   Math.min(25, Math.floor((25 * shortest) / actual));
@@ -28,19 +29,22 @@ export function input(p, m, d, seq) {
   p.queued = d;
   return true;
 }
+/** Shared by the simulation and the board's one-cell visual preview. */
+export function nextDirection(p, m) {
+  const mask = m.cells[p.pos],
+    open = (d) => d !== null && mask & (1 << d);
+  if (open(p.queued)) return p.queued;
+  return open(p.dir) && dirs.filter(open).length <= 2 ? p.dir : null;
+}
 /** A single authoritative cell step, with no catch-up burst on server stalls. */
 export function step(p, m, now, end) {
   if (now >= end || now < p.next) return false;
-  const mask = m.cells[p.pos],
-    open = (d) => d !== null && mask & (1 << d);
-  let d = p.dir;
-  if (open(p.queued)) {
-    d = p.queued;
-    p.queued = null;
-  } else if (d === null || !open(d) || dirs.filter(open).length > 2) {
+  const d = nextDirection(p, m);
+  if (d === null) {
     p.dir = p.queued = null;
     return false;
   }
+  if (d === p.queued) p.queued = null;
   p.dir = d;
   p.next = now + pace;
   p.pos += steps(m.n)[d];

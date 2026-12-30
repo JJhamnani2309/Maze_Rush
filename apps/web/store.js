@@ -177,7 +177,7 @@ function receive(room, offset) {
 }
 export function steer(d) {
   const { room, maze } = get();
-  if (room?.phase === "race" && maze)
+  if (room?.phase === "race" && maze && socket.connected) {
     cmd("move", {
       match: room.match,
       stage: room.stage,
@@ -185,4 +185,6 @@ export function steer(d) {
       d,
       seq: ++seq,
     });
+    return seq;
+  }
 }

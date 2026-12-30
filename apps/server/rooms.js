@@ -6,6 +6,7 @@ import {
   step,
   reset,
   standings,
+  tickMs,
 } from "../../packages/game-core/index.js";
 import { start, advance } from "./tournament.js";
 const code = z.string().regex(/^[A-Z0-9]{6}$/);
@@ -95,6 +96,8 @@ export function attach(io, save, scale = 1) {
     }
     p.socket.emit("self", {
       pos: p.pos,
+      dir: p.dir,
+      queued: p.queued,
       score: p.score,
       seq: p.seq,
       level: p.level,
@@ -339,6 +342,6 @@ export function attach(io, save, scale = 1) {
       )
         sync(r, now);
     }
-  }, 20);
+  }, tickMs);
   return () => clearInterval(timer);
 }
