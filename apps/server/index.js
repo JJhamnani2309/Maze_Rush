@@ -6,15 +6,22 @@ import { attach } from "./rooms.js";
 import { save, recent } from "./db.js";
 const app = express(),
   server = createServer(app);
+const publicOrigins = (process.env.PUBLIC_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 const io = new Server(server, {
   maxHttpBufferSize: 4096,
   serveClient: false,
+  cors: { origin: publicOrigins },
   allowRequest: (req, cb) => {
     try {
+      const origin = req.headers.origin;
       cb(
         null,
-        !req.headers.origin ||
-          new URL(req.headers.origin).host === req.headers.host,
+        !origin ||
+          new URL(origin).host === req.headers.host ||
+          publicOrigins.includes(origin),
       );
     } catch {
       cb(null, false);

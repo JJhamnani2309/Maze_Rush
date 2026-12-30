@@ -1,7 +1,7 @@
 import { starPoints } from "../../packages/game-core/index.js";
 import { create } from "zustand";
 import { io } from "socket.io-client";
-const socket = io({
+const socket = io(import.meta.env.VITE_SERVER_URL || undefined, {
   transports: ["websocket", "polling"],
   tryAllTransports: true,
 });
